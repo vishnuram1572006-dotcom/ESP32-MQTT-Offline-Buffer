@@ -1,0 +1,254 @@
+# ESP32 MQTT-Based IoT Light Monitoring System
+
+An ESP32-based IoT project that monitors environmental light intensity using an LDR sensor and publishes sensor readings to an MQTT broker over Wi-Fi. The system implements automatic network reconnection and offline data buffering to prevent sensor readings from being lost during network interruptions.
+
+## Project Overview
+
+This project demonstrates a reliable IoT data communication system using ESP32, MQTT, and an LDR sensor. Sensor readings are collected periodically and transmitted to a cloud-accessible MQTT broker.
+
+When Wi-Fi connectivity is unavailable, the system temporarily stores readings in a circular buffer. Once connectivity is restored, the buffered readings are automatically published to the MQTT broker.
+
+## Features
+
+- **Real-Time Monitoring:** Reads light intensity using an LDR sensor.
+- **MQTT Communication:** Publishes sensor data using the MQTT protocol.
+- **Wi-Fi Connectivity:** Connects ESP32 to a wireless network.
+- **Automatic Reconnection:** Attempts to restore Wi-Fi and MQTT connections when disconnected.
+- **Offline Data Buffering:** Temporarily stores sensor readings during network outages.
+- **Automatic Data Recovery:** Publishes buffered readings after network connectivity returns.
+- **LED Indication:** Controls an LED based on the measured light intensity.
+- **Offline Simulation:** Uses a pushbutton to simulate network disconnection and restoration.
+- **Non-Blocking Operation:** Uses `millis()`-based timing instead of blocking delays.
+
+## Hardware and Software Requirements
+
+### Hardware Components
+
+| Component | Purpose |
+|---|---|
+| ESP32 DevKit V1 | Main microcontroller |
+| LDR / Photoresistor Module | Light intensity measurement |
+| LED | Light-level indication |
+| 220Ω Resistor | LED current limiting |
+| Pushbutton | Offline network simulation |
+| Jumper Wires | Circuit connections |
+
+### Software and Tools
+
+- Arduino C++
+- Wokwi ESP32 Simulator
+- PubSubClient MQTT Library
+- HiveMQ Public MQTT Broker
+- GitHub
+
+## System Architecture
+
+```text
+       LDR Sensor
+           |
+           v
+      ESP32 GPIO34
+           |
+           v
+   Sensor Data Processing
+           |
+           v
+    Circular Data Buffer
+           |
+           v
+      Wi-Fi Connection
+           |
+           v
+       MQTT Client
+           |
+           v
+    HiveMQ MQTT Broker
+           |
+           v
+    MQTT Dashboard / Client
+```
+
+**Offline operation:**
+
+```text
+   Network Disconnected
+           |
+           v
+    ESP32 Detects Failure
+           |
+           v
+   Store Sensor Readings
+      in RAM Buffer
+           |
+           v
+   Network Reconnection
+           |
+           v
+     MQTT Reconnection
+           |
+           v
+   Publish Stored Readings
+```
+
+## Circuit Wiring
+
+| ESP32 Pin | Component | Connection |
+|---|---|---|
+| 3V3 | LDR Module | VCC |
+| GND | LDR Module | GND |
+| GPIO34 | LDR Module | AO |
+| GPIO2 | LED | Through 220Ω resistor to LED anode |
+| GND | LED | LED cathode |
+| GPIO4 | Pushbutton | One terminal |
+| GND | Pushbutton | Other terminal |
+
+The pushbutton uses the ESP32 internal pull-up resistor (`INPUT_PULLUP`).
+
+## Working Principle
+
+1. The ESP32 initializes the sensor, LED, Wi-Fi, and MQTT client.
+2. The LDR sensor measures light intensity at regular two-second intervals.
+3. The ESP32 stores each reading in a circular buffer with a unique sequence number.
+4. When the MQTT connection is available, buffered readings are published to the HiveMQ broker.
+5. If network connectivity is interrupted, new sensor readings continue to be collected and stored locally in RAM.
+6. The system periodically attempts to reconnect to Wi-Fi and MQTT.
+7. After reconnection, the ESP32 automatically publishes the stored readings in sequence.
+8. The LED responds to the measured light intensity.
+
+## MQTT Configuration
+
+| Parameter | Value |
+|---|---|
+| Protocol | MQTT |
+| Broker | broker.hivemq.com |
+| Port | 1883 |
+| Topic | `iot-level3/vishnu/light` |
+| Payload Format | JSON |
+
+### Example MQTT Message
+
+```json
+{
+  "sequence": 7,
+  "light": 3868
+}
+```
+
+The sequence number helps identify the order in which readings were generated.
+
+**Note:** This project uses a public MQTT broker for demonstration purposes. Use a unique topic and avoid transmitting sensitive information.
+
+## Offline Buffering and Recovery
+
+The system uses a circular buffer with a capacity of 20 sensor readings.
+
+- New readings are stored while the network is unavailable.
+- Each reading receives a sequence number.
+- When the buffer becomes full, the oldest reading is discarded to make room for a new one.
+- After reconnection, stored readings are published one by one.
+- A reading is removed from the buffer only when the MQTT client's publish call succeeds.
+
+## Testing and Results
+
+The system was tested in the Wokwi simulator using the HiveMQ WebSocket client.
+
+### Test 1: Normal MQTT Communication
+
+- ESP32 successfully connected to Wi-Fi.
+- MQTT connection was established.
+- Sensor readings were published successfully.
+
+### Test 2: Network Disconnection
+
+- The pushbutton was pressed to simulate network failure.
+- MQTT and Wi-Fi connections were disconnected.
+- Sensor readings continued to be collected.
+- Readings were stored in the offline buffer.
+
+### Test 3: Network Restoration
+
+- The pushbutton was pressed again.
+- Wi-Fi and MQTT connections were restored.
+- Buffered readings were automatically published.
+
+### Test Evidence
+
+The following results were observed during testing:
+
+| Test | Observed Result |
+|---|---|
+| Initial MQTT connection | Successful |
+| Normal data publishing | Successful |
+| Network disconnection | Successful |
+| Offline reading storage | Successful |
+| Network reconnection | Successful |
+| Buffered message recovery | Successful |
+| HiveMQ message reception | All four recovered messages received |
+
+**Example Serial Monitor Output**
+
+```text
+MQTT SENT: {"sequence":6,"light":3868}
+
+TEST: Network OFFLINE
+
+Light: 3868
+Stored reading. Buffer: 1
+
+Light: 3868
+Stored reading. Buffer: 2
+
+TEST: Network RESTORING
+Starting WiFi connection...
+
+MQTT reconnecting... Connected!
+
+MQTT SENT: {"sequence":7,"light":3868}
+MQTT SENT: {"sequence":8,"light":3868}
+MQTT SENT: {"sequence":9,"light":3868}
+MQTT SENT: {"sequence":10,"light":3868}
+```
+
+All four recovered messages were also verified in the HiveMQ WebSocket client.
+
+## Project Structure
+
+```text
+ESP32-MQTT-Offline-Buffer/
+│
+├── README.md
+├── src/
+│   └── main.cpp
+│
+├── wokwi/
+│   └── diagram.json
+│
+├── docs/
+│   ├── circuit-diagram.png
+│   └── mqtt-evidence.png
+│
+└── LICENSE
+```
+
+## Future Improvements
+
+- Store offline readings in non-volatile memory such as SPIFFS or LittleFS.
+- Implement MQTT over TLS for secure communication.
+- Add a web-based real-time monitoring dashboard.
+- Implement message timestamps.
+- Add sensor calibration and improved light-level measurement.
+- Introduce configurable buffer capacity and overflow policies.
+
+## Conclusion
+
+This project demonstrates a practical IoT communication system capable of collecting, transmitting, temporarily storing, and recovering sensor data during network interruptions. It highlights the importance of reliable communication and offline data handling in connected embedded systems.
+
+## Author
+
+**Vishnuram**
+
+GitHub: [Add your GitHub profile link](https://github.com/)
+
+---
+
+*Developed using ESP32, Arduino C++, Wokwi, and MQTT.*
